@@ -21,6 +21,10 @@ sub _build_message { shift; Protocol::RFB::MessageFactory->build(@_) }
 sub req { @_ > 1 ? $_[0]->{req} = $_[1] : $_[0]->{req} }
 sub res { @_ > 1 ? $_[0]->{res} = $_[1] : $_[0]->{res} }
 
+# Additional requests that must be sent right after the current one, for
+# handshake steps that do not wait for another server message in between.
+sub pending { @_ > 1 ? $_[0]->{pending} = $_[1] : $_[0]->{pending} }
+
 sub state { @_ > 1 ? $_[0]->{state} = $_[1] : $_[0]->{state} }
 sub done { shift->state('done') }
 sub is_done { shift->state eq 'done' }
@@ -47,6 +51,7 @@ sub init {
 
     $self->req(undef);
     $self->res($self->_build_message('version'));
+    $self->pending([]);
 
     $self->{password} = $params{password};
 
@@ -73,6 +78,8 @@ sub parse {
     if ($res_name eq 'version') {
         warn 'Received version' if DEBUG;
 
+        $self->{server_version} = [$self->res->major, $self->res->minor];
+
         $self->req(
             $self->_build_message(version => (major => 3, minor => 7)));
         $self->res($self->_build_message('security'));
@@ -80,9 +87,33 @@ sub parse {
     elsif ($res_name eq 'security') {
         warn 'Received security type' if DEBUG;
 
-        # Check what kind of security is available
-        $self->req($self->_build_message(security => (type => 2)));
-        $self->res($self->_build_message('authentication'));
+        return $self->error($self->res->error) if $self->res->error;
+
+        # Prefer VNC authentication, but also accept servers that only
+        # offer the "None" security type.
+        my $types = $self->res->types;
+        my $type
+            = (grep { $_ == 2 } @$types) ? 2
+            : (grep { $_ == 1 } @$types) ? 1
+            : undef;
+
+        return $self->error(
+            'No supported security type (server offered: '
+                . join(', ', @$types) . ')'
+        ) unless defined $type;
+
+        $self->{security_type} = $type;
+        $self->req($self->_build_message(security => (type => $type)));
+
+        # We negotiate RFB 3.7, where the "None" security type has no
+        # SecurityResult message and proceeds directly to initialization.
+        if ($type == 2) {
+            $self->res($self->_build_message('authentication'));
+        }
+        else {
+            $self->pending([$self->_build_message('init')]);
+            $self->res($self->_build_message('init'));
+        }
     }
     elsif ($res_name eq 'authentication') {
         warn 'Received authentication' if DEBUG;

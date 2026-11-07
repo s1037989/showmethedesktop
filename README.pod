@@ -1,34 +1,62 @@
-=head1 Perl + VNC + WebSockets
+=head1 NAME
 
-This is a cool visualization of what WebSockets can and will do in the nearest
-future. To run this script you only need Perl.
+showmethedesktop - VNC in your browser, powered by Mojolicious and WebSockets
 
-=head1 SYNOPSYS
+=head1 SYNOPSIS
 
-    $ perl showmethedesktop
-    Usage: showmethedesktop --password <password>
+    $ script/showmethedesktop --password secret
+    Listening on http://127.0.0.1:3000
 
-    Other options:
+Then open L<http://127.0.0.1:3000> in your browser and enjoy VNC.
 
-        --address   Default is 'localhost'
-        --port      Default is '5900'
+Other options:
 
-        --width     Default is server's width
-        --height    Default is server's height
+    --address   VNC server address (default: localhost)
+    --port      VNC server port    (default: 5900)
+    --password  VNC password
 
-    $ perl showmethedesktop --address 192.168.0.1 --port 5901 \
+    --width     Width sent to the browser (default: server width)
+    --height    Height sent to the browser (default: server height)
+
+For example:
+
+    $ script/showmethedesktop --address 192.168.0.1 --port 5901 \
         --password bad --width 500 --height 400
-    Listening on localhost:3000
 
-Now open in your browser C<where-you-cloned-the-repo/public/index.html> and
-enjoy VNC!
+The launcher is a normal Mojolicious application, so the usual commands and
+server options work as well:
 
-=head1 DEMO
+    $ script/showmethedesktop --password secret daemon -l http://*:3000
+    $ script/showmethedesktop routes
+    $ script/showmethedesktop get /
 
-L<http://vimeo.com/16459612>
+=head1 INSTALLATION
+
+    $ cpanm --installdeps .
+
+=head1 DESCRIPTION
+
+Each browser WebSocket connection opens its own connection to the configured
+VNC server.  Framebuffer updates are decoded by the vendored
+L<Protocol::RFB> modules and forwarded to the browser as JSON messages.
+Pointer and keyboard events are sent back over the same WebSocket.
+
+=head1 TROUBLESHOOTING
+
+The application supports the RFB C<None> and C<VNC Authentication> security
+types.  If the VNC server requires a password, pass it with C<--password>.
+Servers that only offer another security type (for example VeNCrypt/TLS) are
+reported to the browser as an error.
+
+For detailed connection diagnostics, enable debug logging:
+
+    $ MOJO_LOG_LEVEL=debug script/showmethedesktop --password secret
+
+The log then shows whether the TCP connection to the VNC server was
+established, whether the RFB handshake completed, and why it failed.
 
 =head1 SEE ALSO
 
-L<http://github.com/vti/protocol-rfb.git> for VNC protocol parsing module
+L<https://mojolicious.org> for the Mojolicious web framework
 
-L<http://github.com/vti/reanimator.git> for Perl WebSocket server
+L<http://github.com/vti/protocol-rfb.git> for the vendored VNC protocol parser

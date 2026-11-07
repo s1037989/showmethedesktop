@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+    <head>
+        <title>Showmethedesktop</title>
+        <link rel="stylesheet" href="/styles.css" type="text/css" />
+        <script type="text/javascript" src="/jquery.min.js"></script>
+        <script type="text/javascript" src="/jquery.json.min.js"></script>
+        <script type="text/javascript" src="/vnc.js"></script>
+        <script type="text/javascript">
+            $(document).ready(function() {
+                var url = '<%= url_for('vnc')->to_abs =%>'.replace(/^http/, 'ws');
+                var ws = new WebSocket(url);
+
+                var vnc = new VNC();
+                var hadError = false;
+                vnc.onsend = function(message) {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(message);
+                    }
+                };
+
+                ws.onerror = function(e) {
+                    hadError = true;
+                    $('#disconnect').html('');
+                    $('#container').html('Error: ' + e);
+                };
+
+                ws.onopen = function() {
+                    $('#disconnect').html('<a href="#">Disconnect</a>');
+                    $('#disconnect > a').click(function() { ws.close(); return false; });
+
+                    $('#container').html('Connected. Initializing...');
+                };
+
+                ws.onmessage = function(e) {
+                    var data = $.evalJSON(e.data);
+
+                    if (data.type == 's') {
+                        $('#container').html('Loading...');
+
+                        vnc.init(data);
+                    }
+                    else if (data.type == 'fu') {
+                        console.log("websocket update");
+                        vnc.update(data)
+                    }
+                    else if (data.type == 'error') {
+                        hadError = true;
+                        $('#container').html('Error: ' + data.message);
+                    }
+                };
+
+                ws.onclose = function(e) {
+                    vnc.cleanup();
+                    $('#disconnect').html('');
+                    if (!hadError) {
+                        var reason = e.reason ? ': ' + e.reason : '';
+                        $('#container').html('Disconnected' + reason);
+                    }
+                };
+            });
+        </script>
+    </head>
+    <body>
+        <div id="disconnect"></div>
+        <div id="container">
+            Connecting...
+        </div>
+    </body>
+</html>

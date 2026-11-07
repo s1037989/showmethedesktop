@@ -17,10 +17,10 @@ sub parse {
 
     $self->{buffer} .= $chunk;
 
-    return unless length($self->{buffer}) == 1;
+    return 1 if length($self->{buffer}) < 1;
 
-    my $prefix = int(unpack('C', substr($self->{buffer}, 0, 1)));
-    return unless $prefix == $self->prefix;
+    my $prefix = unpack('C', substr($self->{buffer}, 0, 1));
+    return 1 unless $prefix == $self->prefix;
 
     $self->state('done');
 

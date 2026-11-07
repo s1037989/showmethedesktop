@@ -125,6 +125,11 @@ sub _parse_handshake {
     # Error
     return unless $handshake->parse($chunk);
 
+    if (my $error = $handshake->error) {
+        $self->error($error);
+        return 1;
+    }
+
     # Wait
     return 1 if $handshake->need_more_data;
 
@@ -136,6 +141,14 @@ sub _parse_handshake {
           if DEBUG;
 
         $self->write($handshake->req->to_string);
+
+        # Some steps (for example selecting the "None" security type) have
+        # to be followed immediately by another request.
+        if (my $pending = $handshake->pending) {
+            $self->write($_->to_string) for @$pending;
+            $handshake->pending([]);
+        }
+
         return 1;
     }
 

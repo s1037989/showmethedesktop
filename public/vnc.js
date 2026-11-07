@@ -27,6 +27,9 @@ function VNC () {
     };
 
     this.cleanup = function() {
+        if (!vnc.container) {
+            return;
+        }
         vnc.unbind_mouse_events();
         vnc.unbind_keyboard_events();
     };
@@ -50,31 +53,244 @@ function VNC () {
     };
 
     this.bind_keyboard_events = function() {
-        $(document).bind('keyup', function(e) {
-            var key = e.keyCode || e.which;
-            vnc.send($.toJSON({"type":"ke","is_down":0,"key":key}));
-        });
-        $(document).bind('keypress', function(e) {
-            var key = e.keyCode || e.which;
-            vnc.send($.toJSON({"type":"ke","is_down":1,"key":key}));
-            return false;
-        });
-        $(document).keydown(function (e) {
-            var code = (e.keyCode ? e.keyCode : e.which);
+        var pressed = {};
 
-            // Enter and tab
-            if (code == 8 || code == 9) {
-                vnc.send({"type":"ke","down":1,"key":code});
+        // The bundled jQuery 1.4 event object does not copy KeyboardEvent
+        // properties such as key/code/repeat, so use the native event.
+        function nativeEvent(e) {
+            return e.originalEvent || e;
+        }
 
-                return false;
+        // Fallback for browsers that do not expose KeyboardEvent.key.
+        function keyCodeToKeysym(kc) {
+            var map = {
+                8: 0xff08,
+                9: 0xff09,
+                13: 0xff0d,
+                16: 0xffe1,
+                17: 0xffe3,
+                18: 0xffe9,
+                19: 0xff13,
+                20: 0xffe5,
+                27: 0xff1b,
+                32: 0x20,
+                33: 0xff55,
+                34: 0xff56,
+                35: 0xff57,
+                36: 0xff50,
+                37: 0xff51,
+                38: 0xff52,
+                39: 0xff53,
+                40: 0xff54,
+                45: 0xff63,
+                46: 0xffff,
+                91: 0xffeb,
+                92: 0xffeb,
+                93: 0xffeb,
+                144: 0xff7f,
+                145: 0xff14,
+                186: 0x3b,
+                187: 0x3d,
+                188: 0x2c,
+                189: 0x2d,
+                190: 0x2e,
+                191: 0x2f,
+                192: 0x60,
+                219: 0x5b,
+                220: 0x5c,
+                221: 0x5d,
+                222: 0x27
+            };
+
+            if (map[kc]) {
+                return map[kc];
             }
+            if (kc >= 48 && kc <= 57) {
+                return kc;
+            }
+            if (kc >= 65 && kc <= 90) {
+                return kc + 32;
+            }
+            if (kc >= 96 && kc <= 105) {
+                return kc - 48;
+            }
+            if (kc >= 112 && kc <= 123) {
+                return 0xffbe + kc - 112;
+            }
+            if (kc === 106) {
+                return 0x2a;
+            }
+            if (kc === 107) {
+                return 0x2b;
+            }
+            if (kc === 109) {
+                return 0x2d;
+            }
+            if (kc === 110) {
+                return 0x2e;
+            }
+            if (kc === 111) {
+                return 0x2f;
+            }
+
+            return 0;
+        }
+
+        // Convert a browser key event to an X11 keysym.  RFB key events
+        // carry keysyms, not JavaScript key codes.
+        function keysym(e) {
+            var ev  = nativeEvent(e);
+            var key = ev.key;
+
+            if (key === undefined || key === 'Unidentified') {
+                return keyCodeToKeysym(ev.keyCode || e.which);
+            }
+
+            if (key.length === 1) {
+                var code = key.codePointAt
+                    ? key.codePointAt(0)
+                    : key.charCodeAt(0);
+                if (code >= 0x20 && code <= 0xff) {
+                    return code;
+                }
+                return 0x01000000 | code;
+            }
+
+            var special = {
+                'Backspace': 0xff08,
+                'Tab': 0xff09,
+                'Enter': 0xff0d,
+                'Escape': 0xff1b,
+                'Delete': 0xffff,
+                'Insert': 0xff63,
+                'Home': 0xff50,
+                'End': 0xff57,
+                'PageUp': 0xff55,
+                'PageDown': 0xff56,
+                'ArrowLeft': 0xff51,
+                'ArrowUp': 0xff52,
+                'ArrowRight': 0xff53,
+                'ArrowDown': 0xff54,
+                'CapsLock': 0xffe5,
+                'ContextMenu': 0xff67,
+                'PrintScreen': 0xff61,
+                'ScrollLock': 0xff14,
+                'Pause': 0xff13,
+                'NumLock': 0xff7f
+            };
+
+            if (special[key]) {
+                return special[key];
+            }
+
+            // Distinguish left and right modifiers where possible.
+            var modifiers = {
+                'ShiftLeft': 0xffe1,
+                'ShiftRight': 0xffe2,
+                'ControlLeft': 0xffe3,
+                'ControlRight': 0xffe4,
+                'AltLeft': 0xffe9,
+                'AltRight': 0xffea,
+                'MetaLeft': 0xffeb,
+                'MetaRight': 0xffec
+            };
+
+            if (modifiers[ev.code]) {
+                return modifiers[ev.code];
+            }
+
+            var generic = {
+                'Shift': 0xffe1,
+                'Control': 0xffe3,
+                'Alt': 0xffe9,
+                'Meta': 0xffeb
+            };
+
+            if (generic[key]) {
+                return generic[key];
+            }
+
+            var match = /^F([1-9]|1[0-2])$/.exec(key);
+            if (match) {
+                return 0xffbe + parseInt(match[1], 10) - 1;
+            }
+
+            return 0;
+        }
+
+        function keyId(e) {
+            var ev = nativeEvent(e);
+            return ev.code || ev.key
+                || String(ev.keyCode || e.which || '');
+        }
+
+        function sendKey(e, down) {
+            var id  = keyId(e);
+            var sym = keysym(e);
+
+            if (down) {
+                if (!sym) {
+                    return;
+                }
+
+                e.preventDefault();
+
+                // Let the VNC server handle auto-repeat.
+                if (nativeEvent(e).repeat || pressed[id] !== undefined) {
+                    return;
+                }
+
+                pressed[id] = sym;
+            }
+            else {
+                // Always release the same keysym that was pressed, even if
+                // Shift or another modifier changed in the meantime.
+                if (pressed[id] !== undefined) {
+                    sym = pressed[id];
+                    delete pressed[id];
+                }
+
+                if (!sym) {
+                    return;
+                }
+
+                e.preventDefault();
+            }
+
+            vnc.send($.toJSON({
+                "type": "ke",
+                "is_down": down ? 1 : 0,
+                "key": sym
+            }));
+        }
+
+        $(document).bind('keydown', function(e) {
+            sendKey(e, true);
+        });
+
+        $(document).bind('keyup', function(e) {
+            sendKey(e, false);
+        });
+
+        // Release everything if the window loses focus while keys are down.
+        $(window).bind('blur', function() {
+            for (var id in pressed) {
+                if (pressed.hasOwnProperty(id)) {
+                    vnc.send($.toJSON({
+                        "type": "ke",
+                        "is_down": 0,
+                        "key": pressed[id]
+                    }));
+                }
+            }
+            pressed = {};
         });
     };
 
     this.unbind_keyboard_events = function() {
-        $(document).unbind('keyup');
-        $(document).unbind('keypress');
         $(document).unbind('keydown');
+        $(document).unbind('keyup');
+        $(window).unbind('blur');
     };
 
     this.currentMouseCoords = function(e) {

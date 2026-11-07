@@ -1,0 +1,63 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+
+use Getopt::Long qw(GetOptionsFromArray);
+use ShowMeTheDesktop;
+
+my %options;
+
+Getopt::Long::Configure(qw(pass_through require_order));
+GetOptionsFromArray(
+    \@ARGV,
+    'help|h'    => \$options{help},
+    'address=s' => \$options{address},
+    'port=s'    => \$options{port},
+    'password=s' => \$options{password},
+    'width=i'   => \$options{width},
+    'height=i'  => \$options{height}
+) or die usage();
+
+if ($options{help}) {
+    print usage();
+    exit 0;
+}
+
+my %vnc = map { $_ => $options{$_} }
+    grep { defined $options{$_} } qw(address port password width height);
+
+my $app = ShowMeTheDesktop->new({config => {vnc => \%vnc}});
+
+# Keep the original "just run it" behaviour: start the daemon when no
+# Mojolicious command was given.
+unshift @ARGV, 'daemon', '-l', 'http://*:3000' unless @ARGV;
+
+$app->start;
+
+sub usage {
+    my $name = $0;
+    $name =~ s{.*/}{};
+
+    return <<"USAGE";
+Usage: $name [options] [command]
+
+VNC options (must be given before the command):
+
+    --address   VNC server address (default: localhost)
+    --port      VNC server port    (default: 5900)
+    --password  VNC password
+    --width     Width sent to the browser (default: server width)
+    --height    Height sent to the browser (default: server height)
+
+Mojolicious commands are supported, for example:
+
+    $name --password secret daemon -l http://127.0.0.1:3000
+    $name --password secret get /
+    $name routes
+
+USAGE
+}

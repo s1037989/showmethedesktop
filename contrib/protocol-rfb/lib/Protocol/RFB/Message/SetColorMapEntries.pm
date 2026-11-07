@@ -15,7 +15,7 @@ sub new {
 
 sub name { 'set_color_map_entries' }
 
-sub prefix { 2 }
+sub prefix { 1 }
 
 sub colors { @_ > 1 ? $_[0]->{colors} = $_[1] : $_[0]->{colors} }
 
@@ -25,17 +25,18 @@ sub parse {
 
     return unless defined $chunk && length $chunk > 0;
 
+    my $old_length = length $self->{buffer};
     $self->{buffer} .= $chunk;
 
-    return 1 unless length($self->{buffer}) >= 6;
+    return 1 if length($self->{buffer}) < 6;
 
-    return
-      unless int(unpack('C', substr($self->{buffer}, 0, 1))) != $self->prefix;
+    my $prefix = unpack('C', substr($self->{buffer}, 0, 1));
+    return 1 unless $prefix == $self->prefix;
 
-    my $first_color = unpack('n', substr($self->{buffer}, 2, 3));
-    my $number_of_colors = int(unpack('n', substr($self->{buffer}, 4, 2)));
+    my $number_of_colors = unpack('n', substr($self->{buffer}, 4, 2));
+    my $total            = 6 + $number_of_colors * 6;
 
-    return 1 unless length($self->{buffer}) == 6 + $number_of_colors * 6;
+    return 1 if length($self->{buffer}) < $total;
 
     for (my $i = 0; $i < $number_of_colors; $i++) {
         my @color = unpack('nnn', substr($self->{buffer}, 6 + $i * 6, 6));
@@ -45,7 +46,10 @@ sub parse {
 
     $self->state('done');
 
-    return 1;
+    # Number of bytes consumed from this chunk (the message may have
+    # started in an earlier chunk).
+    my $consumed = $total - $old_length;
+    return $consumed > 0 ? $consumed : length $chunk;
 }
 
 1;

@@ -16,11 +16,10 @@ sub text { @_ > 1 ? $_[0]->{text} = $_[1] : $_[0]->{text} }
 sub to_string {
     my $self = shift;
 
-    my $length = length($self->text);
+    my $text = defined $self->text ? $self->text : '';
+    my $length = length $text;
 
-    my $text = pack('CC3N2', $self->prefix, 0, $length);
-    $text .= $self->text;
-    return $text;
+    return pack('CC3N', $self->prefix, 0, 0, 0, $length) . $text;
 }
 
 1;
