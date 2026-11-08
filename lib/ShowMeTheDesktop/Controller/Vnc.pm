@@ -7,11 +7,17 @@ use Mojo::JSON qw(decode_json);
 use Protocol::RFB::Client;
 
 sub index ($c) {
+    my $relay = $c->app->config->{relay};
+    $c->stash(websocket_url => $relay->{browser_url}) if $relay;
     $c->render(template => 'index');
 }
 
 sub websocket ($c) {
-    my $config = $c->app->config->{vnc};
+    handle_vnc($c->app, $c, 'message');
+}
+
+sub handle_vnc ($app, $ws, $message_event) {
+    my $config = $app->config->{vnc};
 
     my ($vnc, $stream, $finished, $handshake_done);
     my @pending;
@@ -24,9 +30,9 @@ sub websocket ($c) {
 
     my $fail = sub ($message) {
         return if $finished;
-        $c->app->log->error("VNC: $message");
-        eval { $c->send({json => {type => 'error', message => "$message"}}) };
-        eval { $c->finish };
+        $app->log->error("VNC: $message");
+        eval { $ws->send({json => {type => 'error', message => "$message"}}) };
+        eval { $ws->finish };
         $cleanup->();
     };
 
@@ -59,7 +65,7 @@ sub websocket ($c) {
         }
     };
 
-    $c->on(message => sub ($c, $msg) {
+    $ws->on($message_event => sub ($ws, $msg) {
         my $message = eval { decode_json($msg) };
         return if $@ || ref $message ne 'HASH';
 
@@ -67,7 +73,7 @@ sub websocket ($c) {
         $vnc ? $dispatch->($message) : push @pending, $message;
     });
 
-    $c->on(finish => sub { $cleanup->() });
+    $ws->on(finish => sub { $cleanup->() });
 
     Mojo::IOLoop->client(
         {address => $config->{address}, port => $config->{port}},
@@ -75,10 +81,13 @@ sub websocket ($c) {
             return $fail->("connection failed: $err") if $err;
             return $sock->close if $finished;
 
-            $c->app->log->debug(
+            $app->log->debug(
                 "Connected to VNC server at $config->{address}:$config->{port}");
 
             $stream = $sock;
+            # VNC connections can be idle; Mojo::IOLoop::Stream defaults to
+            # closing streams after 15 seconds without activity.
+            $stream->timeout(0);
             $vnc    = Protocol::RFB::Client->new(password => $config->{password});
 
             $vnc->on_write(sub ($vnc, $chunk) { $stream->write($chunk) });
@@ -89,11 +98,11 @@ sub websocket ($c) {
 
             $vnc->on_handshake(sub ($vnc) {
                 $handshake_done = 1;
-                $c->app->log->debug(
+                $app->log->debug(
                     'VNC handshake completed: ' . $vnc->server_name . ' ('
                         . $vnc->width . 'x' . $vnc->height . ')'
                 );
-                $c->send(
+                $ws->send(
                     {json => {
                         type   => 's',
                         name   => $vnc->server_name,
@@ -105,7 +114,7 @@ sub websocket ($c) {
 
             $vnc->on_framebuffer_update(sub ($vnc, $message) {
                 for my $rectangle (@{$message->rectangles}) {
-                    $c->send({json => {type => 'fu', rectangle => $rectangle}});
+                    $ws->send({json => {type => 'fu', rectangle => $rectangle}});
                 }
             });
 
@@ -119,8 +128,8 @@ sub websocket ($c) {
                 return if $finished;
 
                 if ($handshake_done) {
-                    $c->app->log->info('VNC connection closed');
-                    eval { $c->finish };
+                    $app->log->info('VNC connection closed');
+                    eval { $ws->finish };
                     $cleanup->();
                 }
                 else {

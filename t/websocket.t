@@ -1,11 +1,15 @@
 use Mojo::Base -strict, -signatures;
 
+use FindBin;
+use lib "$FindBin::Bin/../relay/lib";
+
 use Test::More;
 use Mojo::IOLoop;
 use Mojo::JSON qw(decode_json);
 use Mojo::Server::Daemon;
 use Mojo::UserAgent;
 use ShowMeTheDesktop;
+use ShowMeTheDesktop::Relay;
 
 # A tiny fake VNC server, just enough to exercise the RFB handshake and a
 # single raw framebuffer update.
@@ -86,8 +90,20 @@ my $vnc_id = Mojo::IOLoop->server(
 
 my $vnc_port = Mojo::IOLoop->acceptor($vnc_id)->port;
 
+my $relay_port = Mojo::IOLoop::Server->generate_port;
+my $relay_daemon = Mojo::Server::Daemon->new(
+    app => ShowMeTheDesktop::Relay->new,
+    listen => ["http://127.0.0.1:$relay_port"]
+);
+$relay_daemon->start;
+
 my $app = ShowMeTheDesktop->new(
-    {config => {vnc => {address => '127.0.0.1', port => $vnc_port, password => 'secret'}}}
+    {
+        config => {
+            vnc => {address => '127.0.0.1', port => $vnc_port, password => 'secret'},
+            relay => {url => "ws://127.0.0.1:$relay_port", id => 'test-channel'}
+        }
+    }
 );
 
 my $port   = Mojo::IOLoop::Server->generate_port;
@@ -99,7 +115,7 @@ $daemon->start;
 my (@messages, $opened, $timed_out, $ws_closed);
 my $ua = Mojo::UserAgent->new;
 
-$ua->websocket("ws://127.0.0.1:$port/websocket" => sub ($ua, $tx) {
+$ua->websocket("ws://127.0.0.1:$relay_port/browser/test-channel" => sub ($ua, $tx) {
     $opened = $tx->is_websocket;
 
     $tx->on(text => sub ($tx, $msg) {
@@ -143,6 +159,7 @@ is ref $messages[1]{rectangle}{data}, 'ARRAY', 'rectangle data is an array';
 is scalar @{$messages[1]{rectangle}{data}}, 16, 'rectangle has 2x2 RGBA pixels';
 
 $daemon->stop;
+$relay_daemon->stop;
 Mojo::IOLoop->remove($vnc_id);
 
 done_testing();

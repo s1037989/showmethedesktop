@@ -8,8 +8,9 @@
         <script type="text/javascript" src="/vnc.js"></script>
         <script type="text/javascript">
             $(document).ready(function() {
-                var url = '<%= url_for('vnc')->to_abs =%>'.replace(/^http/, 'ws');
-                var ws = new WebSocket(url);
+                var url = '<%= stash('websocket_url') || url_for('vnc')->to_string =%>';
+                var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                var ws = new WebSocket(protocol + '//' + window.location.host + url);
 
                 var vnc = new VNC();
                 var hadError = false;

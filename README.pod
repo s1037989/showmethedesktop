@@ -36,10 +36,37 @@ server options work as well:
 
 =head1 DESCRIPTION
 
-Each browser WebSocket connection opens its own connection to the configured
-VNC server.  Framebuffer updates are decoded by the vendored
-L<Protocol::RFB> modules and forwarded to the browser as JSON messages.
-Pointer and keyboard events are sent back over the same WebSocket.
+In direct mode, each browser WebSocket connection opens its own connection to
+the configured VNC server. In relay mode, showmethedesktop opens one outbound
+relay connection and forwards browser messages through it. Framebuffer
+updates are decoded by the vendored L<Protocol::RFB> modules and forwarded to
+the browser as JSON messages. Pointer and keyboard events are sent back over
+the same connection.
+
+=head1 RELAY
+
+The optional relay lets the desktop app make an outbound connection, which is
+useful when the VNC host is behind NAT or a firewall. Start the separate relay
+app from the repository:
+
+    $ perl relay/script/relay daemon -l http://*:3001
+
+Then start showmethedesktop with the same private channel identifier:
+
+    $ script/showmethedesktop --relay-url ws://relay.example:3001 \
+        --relay-id my-private-channel --password secret
+
+Open C<http://relay.example:3001/?id=my-private-channel> in the browser. The
+relay serves the existing browser interface and forwards its WebSocket
+messages to the desktop app. Use a long, unpredictable relay id; anyone who
+knows it can access the desktop. Use C<wss://> behind TLS when traffic crosses
+an untrusted network. Without relay options, the original direct-connection
+mode remains unchanged.
+
+The relay accepts WebSocket messages up to 64 MiB by default to accommodate
+full-screen framebuffer updates. Set C<MOJO_MAX_WEBSOCKET_SIZE> on both the
+relay and showmethedesktop processes to override this limit for larger
+displays.
 
 =head1 TROUBLESHOOTING
 
@@ -54,6 +81,8 @@ For detailed connection diagnostics, enable debug logging:
 
 The log then shows whether the TCP connection to the VNC server was
 established, whether the RFB handshake completed, and why it failed.
+Established VNC connections do not have an inactivity timeout because VNC
+servers can remain idle for extended periods.
 
 =head1 SEE ALSO
 

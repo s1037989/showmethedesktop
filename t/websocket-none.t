@@ -13,6 +13,7 @@ my $vnc_id = Mojo::IOLoop->server(
     {address => '127.0.0.1', port => 0} => sub ($loop, $stream, $id) {
         my ($buffer, $state) = ('', 'version');
 
+        $stream->timeout(0);
         $stream->write("RFB 003.008\n");
         $stream->on(read => sub ($stream, $bytes) {
             $buffer .= $bytes;
@@ -84,7 +85,7 @@ my $daemon = Mojo::Server::Daemon->new(
 );
 $daemon->start;
 
-my (@messages, $opened, $timed_out);
+my (@messages, $opened, $timed_out, $idle_survived);
 my $ua = Mojo::UserAgent->new;
 
 $ua->websocket("ws://127.0.0.1:$port/websocket" => sub ($ua, $tx) {
@@ -100,19 +101,21 @@ $ua->websocket("ws://127.0.0.1:$port/websocket" => sub ($ua, $tx) {
             );
         }
         elsif ($message->{type} eq 'fu') {
-            $tx->finish;
-            Mojo::IOLoop->stop;
+            Mojo::IOLoop->timer(15.5 => sub {
+                $idle_survived = $tx->is_websocket;
+                $tx->finish;
+            });
         }
     });
-
     $tx->on(finish => sub { Mojo::IOLoop->stop });
 });
 
-Mojo::IOLoop->timer(10 => sub { $timed_out = 1; Mojo::IOLoop->stop });
+Mojo::IOLoop->timer(20 => sub { $timed_out = 1; Mojo::IOLoop->stop });
 Mojo::IOLoop->start;
 
 ok $opened, 'websocket connection opened';
 ok !$timed_out, 'finished before the timeout';
+ok $idle_survived, 'connection remains open after 15 seconds without VNC data';
 is scalar @messages, 2, 'received server info and framebuffer update';
 is $messages[0]{type}, 's', 'first message is server info';
 is $messages[0]{name}, 'None VNC', 'server name';

@@ -19,7 +19,9 @@ GetOptionsFromArray(
     'port=s'    => \$options{port},
     'password=s' => \$options{password},
     'width=i'   => \$options{width},
-    'height=i'  => \$options{height}
+    'height=i'  => \$options{height},
+    'relay-url=s' => \$options{relay_url},
+    'relay-id=s'  => \$options{relay_id}
 ) or die usage();
 
 if ($options{help}) {
@@ -30,7 +32,11 @@ if ($options{help}) {
 my %vnc = map { $_ => $options{$_} }
     grep { defined $options{$_} } qw(address port password width height);
 
-my $app = ShowMeTheDesktop->new({config => {vnc => \%vnc}});
+my %config = (vnc => \%vnc);
+$config{relay} = {url => $options{relay_url}, id => $options{relay_id}}
+    if defined $options{relay_url} || defined $options{relay_id};
+
+my $app = ShowMeTheDesktop->new({config => \%config});
 
 # Keep the original "just run it" behaviour: start the daemon when no
 # Mojolicious command was given.
@@ -52,6 +58,8 @@ VNC options (must be given before the command):
     --password  VNC password
     --width     Width sent to the browser (default: server width)
     --height    Height sent to the browser (default: server height)
+    --relay-url Relay WebSocket base URL (for example: ws://relay:3001)
+    --relay-id  Shared relay channel identifier
 
 Mojolicious commands are supported, for example:
 
